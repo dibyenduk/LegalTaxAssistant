@@ -32,6 +32,7 @@ class ToolboxContextTests(unittest.TestCase):
     def test_platform_headers_reach_discovery_and_calls_for_all_namespaces(self):
         for namespace in ("WorkIQUser", "WorkIQMail", "WorkIQOneDrive", "WorkIQCopilot"):
             with self.subTest(namespace=namespace):
+                orchestrator._toolbox_tools_cache.clear()
                 tool_name = namespace + "___test"
                 definition = {"name": tool_name, "inputSchema": {"type": "object"}}
                 context = MagicMock()
@@ -49,6 +50,11 @@ class ToolboxContextTests(unittest.TestCase):
                     self.assertEqual(orchestrator._call_toolbox_mcp(tool_name, {}), "ok")
                     self.assertEqual(client.post.call_count, 2)
                     for request in client.post.call_args_list:
+                        self.assertEqual(
+                            request.args[0],
+                            "https://example.services.ai.azure.com/api/projects/test"
+                            "/toolboxes/test-toolbox/mcp?api-version=v1",
+                        )
                         headers = request.kwargs["headers"]
                         self.assertEqual(headers["x-agent-foundry-call-id"], "trusted-call")
                         self.assertEqual(headers["Authorization"], "Bearer workload-token")
@@ -58,6 +64,63 @@ class ToolboxContextTests(unittest.TestCase):
                         client.post.call_args.kwargs["json"]["params"]["_meta"]["tools"],
                         [definition],
                     )
+
+    def test_all_namespaces_share_discovery_but_keep_their_own_tool_metadata(self):
+        names = [
+            namespace + "___test"
+            for namespace in ("WorkIQUser", "WorkIQMail", "WorkIQOneDrive", "WorkIQCopilot")
+        ]
+        definitions = [{"name": name, "inputSchema": {"type": "object"}} for name in names]
+        context = MagicMock()
+        context.platform_headers.side_effect = [
+            {"x-agent-foundry-call-id": f"call-{index}"} for index in range(4)
+        ]
+        with (
+            patch.object(orchestrator, "get_request_context", return_value=context),
+            patch.object(orchestrator, "_token_provider", return_value="workload-token"),
+            patch.object(orchestrator.httpx, "Client") as client_class,
+        ):
+            client = client_class.return_value.__enter__.return_value
+            client.post.side_effect = [
+                self.response({"result": {"tools": definitions}}),
+                *[
+                    self.response({"result": {"content": [{"type": "text", "text": name}]}})
+                    for name in names
+                ],
+            ]
+            for name in names:
+                self.assertEqual(orchestrator._call_toolbox_mcp(name, {}), name)
+        requests = client.post.call_args_list
+        self.assertEqual(len(requests), 5)
+        self.assertEqual(
+            {request.args[0] for request in requests},
+            {"https://example.services.ai.azure.com/api/projects/test"
+             "/toolboxes/test-toolbox/mcp?api-version=v1"},
+        )
+        self.assertEqual(
+            [request.kwargs["headers"]["x-agent-foundry-call-id"] for request in requests],
+            ["call-0", "call-0", "call-1", "call-2", "call-3"],
+        )
+        for request, definition in zip(requests[1:], definitions):
+            params = request.kwargs["json"]["params"]
+            self.assertEqual(params["name"], definition["name"])
+            self.assertEqual(params["_meta"]["tools"], [definition])
+
+    def test_default_toolbox_and_legacy_endpoint_do_not_add_suffixes(self):
+        with patch.dict(os.environ, {
+            "AZURE_AI_PROJECT_ENDPOINT": "https://example.services.ai.azure.com/api/projects/test/",
+        }, clear=True):
+            self.assertEqual(
+                orchestrator._get_toolbox_url(),
+                "https://example.services.ai.azure.com/api/projects/test"
+                "/toolboxes/DkWorkIQMail/mcp?api-version=v1",
+            )
+
+    def test_missing_project_endpoint_is_explicit(self):
+        with patch.dict(os.environ, {}, clear=True), self.assertRaisesRegex(
+            ValueError, "Missing project endpoint",
+        ):
+            orchestrator._get_toolbox_url()
 
     def test_cached_definitions_do_not_cache_request_context(self):
         tool_name = "WorkIQUser___GetMyDetails"

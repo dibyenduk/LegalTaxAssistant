@@ -251,37 +251,16 @@ def _parse_copilot_chat_response(raw: str) -> str:
     return raw
 
 
-def _get_toolbox_base_name() -> str:
-    """Return base toolbox name used to build suffixed toolbox endpoints."""
-    return os.environ.get("DKWORKIQ_TOOLBOX_NAME", "DkWorkIQMail")
-
-
-def _get_toolbox_url_for_tool(tool_name: str) -> str:
-    """Build a deterministic toolbox URL based on the tool namespace.
-
-    Tool namespaces map to toolbox suffixes:
-    - WorkIQUser___* -> -User
-    - WorkIQCopilot___* -> -Copilot
-    - WorkIQOneDrive___* -> -OneDrive
-    - WorkIQMail___* -> -Mail
-    """
+def _get_toolbox_url() -> str:
+    """Return the shared toolbox endpoint for all WorkIQ tool namespaces."""
     project_endpoint = os.environ.get("FOUNDRY_PROJECT_ENDPOINT") or os.environ.get("AZURE_AI_PROJECT_ENDPOINT")
     if not project_endpoint:
         raise ValueError(
             "Missing project endpoint. Set FOUNDRY_PROJECT_ENDPOINT or AZURE_AI_PROJECT_ENDPOINT."
         )
 
-    if tool_name.startswith("WorkIQUser___"):
-        suffix = "-User"
-    elif tool_name.startswith("WorkIQCopilot___"):
-        suffix = "-Copilot"
-    elif tool_name.startswith("WorkIQOneDrive___"):
-        suffix = "-OneDrive"
-    else:
-        suffix = "-Mail"
-
-    toolbox_name = f"{_get_toolbox_base_name()}{suffix}"
-    return f"{project_endpoint}/toolboxes/{toolbox_name}/mcp?api-version=v1"
+    toolbox_name = os.environ.get("DKWORKIQ_TOOLBOX_NAME", "DkWorkIQMail")
+    return f"{project_endpoint.rstrip('/')}/toolboxes/{toolbox_name}/mcp?api-version=v1"
 
 
 # Cache of tool definitions per toolbox URL, populated lazily via tools/list.
@@ -336,9 +315,8 @@ def _call_toolbox_mcp(tool_name: str, arguments: dict) -> str:
         # The toolbox resolves delegated identity from this request's trusted call context.
         headers.update(get_request_context().platform_headers())
 
-        # Route directly to the suffixed toolbox for this namespace and include
-        # matching tool config in _meta.tools to satisfy Foundry validation.
-        url = _get_toolbox_url_for_tool(tool_name)
+        # Select this tool's metadata from the shared toolbox for Foundry validation.
+        url = _get_toolbox_url()
         defs = _get_toolbox_tool_defs(url, headers)
         meta_tools = [t for t in defs if str(t.get("name", "")).lower() == tool_name.lower()]
         if not meta_tools:

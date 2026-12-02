@@ -7,6 +7,9 @@ param resourceToken string
 @description('Tags for all resources.')
 param tags object
 
+@allowed(['Standard', 'Demo'])
+param deploymentMode string = 'Standard'
+
 var cosmosAccountName = 'cosmos-${resourceToken}'
 var databaseName = 'LegalTaxAssistantDB'
 
@@ -16,7 +19,7 @@ resource cosmosAccount 'Microsoft.DocumentDB/databaseAccounts@2024-05-15' = {
   tags: tags
   kind: 'GlobalDocumentDB'
   properties: {
-    publicNetworkAccess: 'Disabled'
+    publicNetworkAccess: deploymentMode == 'Demo' ? 'Enabled' : 'Disabled'
     disableLocalAuth: true
     enableAutomaticFailover: true
     minimalTlsVersion: 'Tls12'

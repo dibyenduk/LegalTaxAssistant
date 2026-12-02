@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import copy
+import re
 import unittest
 from typing import Any
 from unittest.mock import patch
@@ -90,16 +91,28 @@ class MockCosmosDBClient:
             return [copy.deepcopy(i) for i in items]
 
         param_map = {p["name"]: p["value"] for p in parameters}
+        status_filter = re.search(r"c\.status IN \(([^)]+)\)", query)
         results = []
 
         for item in items:
+            if status_filter and item.get("status") not in re.findall(
+                r"'([^']+)'", status_filter.group(1)
+            ):
+                continue
             match = True
             for param_name, param_value in param_map.items():
-                field = param_name.lstrip("@")
+                binding = re.search(
+                    rf"(?:LOWER\()?c\.(\w+)\)?\s*=\s*{re.escape(param_name)}\b",
+                    query,
+                )
+                field = binding.group(1) if binding else param_name.lstrip("@")
                 if field not in item:
                     match = False
                     break
-                if item[field] != param_value:
+                item_value = item[field]
+                if f"LOWER(c.{field})" in query and isinstance(item_value, str):
+                    item_value = item_value.lower()
+                if item_value != param_value:
                     match = False
                     break
             if match:
@@ -137,6 +150,37 @@ class TestGetUserRole(unittest.TestCase):
     def test_get_nonexistent_user(self):
         result = self.tools.get_user_role("nobody@test.com")
         self.assertIn("error", result)
+
+    def test_role_lookup_ignores_email_case_and_surrounding_whitespace(self):
+        for email in ("LEGAL@TEST.COM", "legal@Test.Com", "  Legal@Test.Com  "):
+            with self.subTest(email=email):
+                result = self.tools.get_user_role(email)
+                self.assertEqual(result["role"], "LegalExpert")
+                self.assertEqual(result["email"], "legal@test.com")
+
+    def test_role_lookup_preserves_legacy_mixed_case_email(self):
+        self.db._containers["Users"][0]["email"] = "Legal@Test.Com"
+        with patch.object(self.db, "query_items", wraps=self.db.query_items) as query:
+            result = self.tools.get_user_role(" LEGAL@test.com ")
+        self.assertEqual(result["role"], "LegalExpert")
+        self.assertEqual(result["email"], "Legal@Test.Com")
+        query.assert_called_once_with(
+            "Users",
+            "SELECT * FROM c WHERE LOWER(c.email) = @email",
+            parameters=[{"name": "@email", "value": "legal@test.com"}],
+        )
+
+    def test_role_lookup_rejects_case_insensitive_duplicate_users(self):
+        self.db.create_item("Users", {
+            "id": "u2",
+            "email": "LEGAL@TEST.COM",
+            "displayName": "Duplicate User",
+            "role": UserRole.REQUESTOR,
+            "isActive": True,
+        })
+        result = self.tools.get_user_role("legal@test.com")
+        self.assertIn("error", result)
+        self.assertNotIn("role", result)
 
 
 class TestCreateRequest(unittest.TestCase):
@@ -471,6 +515,85 @@ class TestGetAssignedQuestions(unittest.TestCase):
         result = self.tools.get_assigned_questions("tax@test.com")
         self.assertEqual(len(result), 1)
         self.assertEqual(result[0]["questionType"], "Tax")
+
+    def test_lookup_ignores_email_case_and_surrounding_whitespace(self):
+        for email in ("LEGAL@TEST.COM", "Legal@Test.Com", "  Legal@Test.Com  "):
+            with self.subTest(email=email):
+                result = self.tools.get_assigned_questions(email)
+                self.assertEqual([question["id"] for question in result], [self.q1_id])
+
+    def test_lookup_finds_legacy_mixed_case_assignments(self):
+        self.tools.assign_question(
+            self.q1_id, self.request_id, "Legal@Test.Com", "req@test.com"
+        )
+        with patch.object(self.db, "query_items", wraps=self.db.query_items) as query:
+            result = self.tools.get_assigned_questions(" LEGAL@test.com ")
+        self.assertEqual([question["id"] for question in result], [self.q1_id])
+        self.assertEqual(result[0]["assignedTo"], "Legal@Test.Com")
+        query.assert_called_once_with(
+            "Questions",
+            "SELECT c.id, c.requestId, c.questionText, c.questionType, c.status, c.assignedTo, c.createdAt FROM c WHERE LOWER(c.assignedTo) = @assignedTo AND c.status IN ('Assigned', 'Answered')",
+            parameters=[{"name": "@assignedTo", "value": "legal@test.com"}],
+        )
+
+    def test_lookup_keeps_pending_status_filter(self):
+        for status in QuestionStatus:
+            self.db._containers["Questions"][0]["status"] = status
+            with self.subTest(status=status):
+                result = self.tools.get_assigned_questions("LEGAL@test.com")
+                expected = [self.q1_id] if status in (
+                    QuestionStatus.ASSIGNED, QuestionStatus.ANSWERED,
+                ) else []
+                self.assertEqual([question["id"] for question in result], expected)
+
+    def test_lookup_does_not_return_other_users_questions(self):
+        self.assertEqual(self.tools.get_assigned_questions("unknown@test.com"), [])
+
+    def test_automatically_assigned_questions_can_be_retrieved_with_different_casing(self):
+        db = MockCosmosDBClient()
+        tools = LegalTaxTools(db)
+        db.create_item("Users", {
+            "id": "expert", "email": "Legal@Test.Com", "expertType": "Legal",
+            "role": "LegalExpert", "displayName": "Legal Expert", "isActive": True,
+        })
+        request = tools.create_request("req@test.com", "Auto assignment", "req@test.com")
+        questions = tools.add_questions_to_request(
+            request["id"], [{"questionText": "Legal question", "questionType": "Legal"}],
+            "req@test.com",
+        )
+        sent = tools.send_request(request["id"], "req@test.com")
+        self.assertEqual(sent["questionsAssigned"], 1)
+        self.assertEqual(
+            [question["id"] for question in tools.get_assigned_questions(" LEGAL@test.com ")],
+            [questions[0]["id"]],
+        )
+
+
+class TestGetRequestsByUser(unittest.TestCase):
+    def setUp(self):
+        self.db = MockCosmosDBClient()
+        self.tools = LegalTaxTools(self.db)
+        self.first = self.tools.create_request("requestor@test.com", "First", "requestor@test.com")
+        self.second = self.tools.create_request("Requestor@Test.Com", "Legacy", "Requestor@Test.Com")
+        self.tools.create_request("other@test.com", "Other user's request", "other@test.com")
+
+    def test_lookup_finds_all_email_casings_without_partition_restriction(self):
+        for email in ("requestor@test.com", "REQUESTOR@TEST.COM", " Requestor@Test.Com "):
+            with self.subTest(email=email), patch.object(
+                self.db, "query_items", wraps=self.db.query_items,
+            ) as query:
+                result = self.tools.get_requests_by_user(email)
+                self.assertEqual({request["id"] for request in result}, {
+                    self.first["id"], self.second["id"],
+                })
+                query.assert_called_once_with(
+                    "Requests",
+                    "SELECT c.id, c.title, c.status, c.createdAt, c.updatedAt FROM c WHERE LOWER(c.requestorEmail) = @email ORDER BY c.createdAt DESC",
+                    parameters=[{"name": "@email", "value": "requestor@test.com"}],
+                )
+
+    def test_lookup_does_not_return_other_users_requests(self):
+        self.assertEqual(self.tools.get_requests_by_user("unknown@test.com"), [])
 
 
 class TestGetRequestStatus(unittest.TestCase):

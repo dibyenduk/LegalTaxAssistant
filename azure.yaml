@@ -3,6 +3,19 @@
 name: legal-tax-assistant
 metadata:
     template: legal-tax-assistant@0.0.1
+workflows:
+    up:
+        # Fresh processes activate extension hosts in custom workflows on azd 1.36.
+        - azd: exec -- azd provision --no-prompt
+        - azd: exec -- azd deploy mcp-server --no-prompt
+        - azd: exec -- azd deploy orchestrator --no-prompt
+hooks:
+    preprovision:
+        shell: pwsh
+        run: ./scripts/bootstrap.ps1 preprovision
+    postprovision:
+        shell: pwsh
+        run: ./scripts/bootstrap.ps1 postprovision
 services:
     mcp-server:
         project: .
@@ -13,6 +26,10 @@ services:
             path: ./Dockerfile
             context: .
             remoteBuild: true
+        hooks:
+            postdeploy:
+                shell: pwsh
+                run: ./scripts/bootstrap.ps1 mcp-ready
     orchestrator:
         project: ./src/orchestrator
         host: azure.ai.agent
@@ -43,6 +60,13 @@ services:
             path: ./Dockerfile
             context: .
             remoteBuild: true
+        hooks:
+            predeploy:
+                shell: pwsh
+                run: ../../scripts/bootstrap.ps1 orchestrator-ready
+            postdeploy:
+                shell: pwsh
+                run: ../../scripts/bootstrap.ps1 verify
 infra:
     provider: bicep
     path: ./infra

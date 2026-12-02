@@ -1,6 +1,7 @@
 # Prerequisites
 
-Complete list of dependencies needed to deploy and run the Legal & Tax Assistant application.
+Complete this checklist before following the [deployment steps](README.md#deploy-in-a-new-client-environment).
+Your Azure and Microsoft 365 administrators can help confirm access and licenses.
 
 ---
 
@@ -8,124 +9,164 @@ Complete list of dependencies needed to deploy and run the Legal & Tax Assistant
 
 | Requirement | Details |
 |-------------|---------|
-| **Azure AD (Entra ID) Tenant** | A Microsoft Entra ID tenant. Entra ID is included free with any Azure subscription — no separate license is needed |
-| **Azure Subscription** | Active subscription with **Contributor** access and permission to create the required role assignments (for example, Role Based Access Control Administrator at the appropriate scope) |
-| **At least 3 Azure AD Users** | One Requestor, one Legal Expert, one Tax Expert (for end-to-end testing) |
+| **Microsoft Entra ID tenant** | Use work accounts in the intended customer tenant. Azure access and Microsoft 365 administrator access are separate. |
+| **Azure subscription** | An active Azure public-cloud subscription with approval for running costs, supported regions and sufficient service/model quota. |
+| **Deployment user permissions** | **Owner**, or **Contributor plus Role Based Access Control Administrator**, covering the subscription deployment and resources. Contributor alone is not enough. Activate eligible PIM roles if applicable. |
+| **Application users** | For end-to-end testing, prepare one Requestor, one Legal Expert and one Tax Expert. Deployment does not create their work accounts. |
+| **Existing shared network, if supplied** | The deployment user also needs permission to use its Container Apps environment, subnets and private DNS zone. |
+
+**How to check:** In [Azure portal](https://portal.azure.com/), go to
+**Subscriptions > your subscription > Access control (IAM) > Check access >
+View my access**. Ask your Azure administrator to confirm policy, regional
+availability and quota for Foundry hosted agents, the selected model, Container
+Apps and Cosmos DB.
 
 ---
 
-## 2. Microsoft 365 Licenses
+## 2. Microsoft 365 Licenses & Administrator Approval
 
-| License | Required? | Purpose |
-|---------|-----------|---------|
-| **Microsoft 365 E5** (or E3) | ✅ Yes — at least 3 licenses | Provides Exchange Online (email), Microsoft Teams, and OneDrive for the Requestor, Legal Expert, and Tax Expert users |
-| **Microsoft 365 Copilot** | ❌ **Not required** | This application uses Azure AI Foundry agents, not Microsoft 365 Copilot. No Copilot license is needed |
-| **Microsoft Entra ID (Azure AD)** | ❌ **No separate license** | Entra ID Free is included with every Azure subscription. No P1/P2 license is required for this application |
-| **Teams** | ✅ Included in M365 E5/E3 | The orchestrator is published as a Teams Bot for the chat interface |
-| **Exchange Online / Outlook** | ✅ Included in M365 E5/E3 | The orchestrator sends email notifications to experts via WorkIQ Mail toolbox (Microsoft Graph) |
+Check **each application user**, not just the deployment user.
+
+| Requirement | Required? | Purpose |
+|-------------|-----------|---------|
+| **Suitable Microsoft 365 base license** | Yes | Provides the Microsoft 365 services used by the assistant. E3/E5 are examples; check the actual services included in the purchased plan. |
+| **Exchange Online and a working mailbox** | For email features | Search and read the signed-in user's emails. |
+| **OneDrive/SharePoint service plan and working OneDrive** | For file features | Find and read accessible documents. |
+| **Microsoft 365 Copilot entitlement** | For organizational Copilot features | Confirm the entitlement and any additional requirements of the selected connectors. E3/E5 alone does not establish Copilot access. |
+| **WorkIQ / Agent 365 availability and approval** | Yes | The tenant administrator must allow the User, Mail, OneDrive and Copilot connectors and satisfy any applicable Frontier enrollment/terms. |
+| **Delegated permissions and consent** | Yes | Allow Microsoft 365 access as the signed-in user, subject to tenant sign-in and data-protection policies. |
+| **Teams license or Teams app package** | Not needed for the supplied chat interface | This repository deploys backend services and Foundry agents, not a Teams bot or Teams application package. |
+
+**How to check:**
+
+1. In [Microsoft 365 admin center](https://admin.microsoft.com/), open
+   **Users > Active users > select a user > Licenses and apps**. Confirm licenses
+   are assigned, relevant services are enabled and there are no assignment errors.
+2. Have each user open Outlook, OneDrive and organizational Copilot with their
+   work account to confirm access.
+3. Ask the tenant administrator to check **Agents / Copilot settings** and
+   **Enterprise applications > relevant application > Permissions** in
+   [Microsoft Entra admin center](https://entra.microsoft.com/).
+
+**Important:** The current application uses application-specific WorkIQ
+connectors, not the newer unified Work IQ MCP endpoint. Microsoft describes these
+connectors as legacy/preview interfaces; confirm availability for your evaluation.
+Azure billing does not include Microsoft 365 user licenses.
+
+References: [Copilot licensing](https://learn.microsoft.com/en-us/microsoft-365/copilot/copilot-license-options),
+[Agent 365 enrollment](https://learn.microsoft.com/en-us/microsoft-agent-365/frontier),
+[connector compatibility notice](https://learn.microsoft.com/en-us/microsoft-copilot-studio/mcp-mail-tools).
 
 ---
 
-## 3. Azure AI Foundry
+## 3. Azure Resources & Network
 
-| Requirement | Details |
-|-------------|---------|
-| **Azure AI Services resource** | Multi-service Cognitive Services resource (e.g., `foundry-demo-ncus-resource`) |
-| **Foundry Project** | A project within the AI Services resource (e.g., `prj-foundry-demo-ncus-dev-001`) |
-| **Model Deployment** | Deploy `gpt-5.4` (or `gpt-5.4-mini`) model in the Foundry project |
-| **Azure Container Registry** | An existing ACR in the application's resource group for managed-identity image pulls. This migration uses `acrjvtju6jxst6a6`; Foundry remains an external prerequisite |
-| **Hosted Agents enabled** | Hosted agent capability must be enabled on the Foundry project |
+The normal deployment creates these resources; you do **not** need to create an
+existing Foundry project, model deployment or registry manually.
+
+| Resource | Purpose |
+|----------|---------|
+| **Foundry account, project and model deployment** | Run the hosted orchestrator and four classifier/specialist prompt agents. Model settings are selected in the deployment configuration. |
+| **Azure Container Registry** | Store remotely built application images. |
+| **Azure Container Apps and seed job** | Host the business MCP service and initialize application users. |
+| **Cosmos DB database and containers** | Store requests, questions, answers and user roles. |
+| **Shared network foundation (Standard mode)** | Provide the VNet, separate app/private-endpoint subnets, Container Apps environment, logging and Cosmos private DNS zone/link. An explicitly supplied compatible foundation can be reused. |
+| **Cosmos private endpoint (Standard mode)** | Give the application private access to Cosmos. Public access and key authentication are disabled. |
+
+**Standard is the default.** Ask your network administrator to approve address
+ranges and connectivity. A workstation VPN is not needed for normal deployment;
+direct workstation access to private Cosmos requires a private route and DNS.
+Custom DNS must resolve the private endpoint correctly.
+
+**Foundry, ACR and MCP still use public endpoints.** Demo mode also uses public
+Cosmos access and does not meet private-endpoint requirements. The application
+does not use Blob Storage.
+
+**How to check:** Review the [configuration steps](README.md#deploy-in-a-new-client-environment).
+If supplying an existing network, have your platform administrator review the
+handoff file and, after signing in to its subscription, run:
+
+```powershell
+.\scripts\Test-CustomerInfrastructure.ps1 `
+    -InfrastructureFile '.azure\customer-infrastructure.json'
+```
+
+This checks network configuration, not all permissions, firewall rules or live
+connectivity.
 
 ---
 
 ## 4. Azure Resource Providers
 
-The following providers must be registered on your Azure subscription:
+The following providers must be registered in the deployment subscription:
 
-```bash
-az provider register --namespace Microsoft.Resources
-az provider register --namespace Microsoft.DocumentDB
-az provider register --namespace Microsoft.App
-az provider register --namespace Microsoft.OperationalInsights
-az provider register --namespace Microsoft.ContainerRegistry
-az provider register --namespace Microsoft.CognitiveServices
+| Provider | Used for |
+|----------|----------|
+| `Microsoft.App` | Container Apps |
+| `Microsoft.CognitiveServices` | Foundry |
+| `Microsoft.ContainerRegistry` | Container images |
+| `Microsoft.DocumentDB` | Cosmos DB |
+| `Microsoft.Network` | VNet, private endpoints and private DNS |
+| `Microsoft.OperationalInsights` | Logging |
+
+**How to check:** In Azure portal, open **Subscriptions > your subscription >
+Resource providers** and confirm each provider is **Registered**. Ask your Azure
+administrator to register any missing providers. Deployment checks registration
+before proceeding.
+
+---
+
+## 5. Developer Tools
+
+| Tool | Version | Required? |
+|------|---------|-----------|
+| **PowerShell** | 7+ | Yes |
+| **Python**, including `pip` and `venv` | 3.11+ | Yes |
+| **Azure CLI** | Current, with Bicep and the `containerapp` extension | Yes |
+| **Azure Developer CLI (`azd`)** | 1.36+, with compatible `azure.ai.agents` and `azure.ai.toolboxes` extensions | Yes |
+| **Git / Visual Studio Code** | Current | Optional for deployment from a downloaded repository; recommended for development |
+| **Docker Desktop** | Any | Not required; deployment builds images remotely in ACR |
+
+**How to check:** Open PowerShell 7 and run:
+
+```powershell
+$PSVersionTable.PSVersion
+python --version
+python -m pip --version
+az version
+az bicep version
+az extension show --name containerapp --query version --output tsv
+azd version
+azd extension list
 ```
 
-> **Tip:** Most of these are registered by default. Run `az provider show --namespace <namespace> --query registrationState` to check.
+See the [installation commands](README.md#prerequisites) if anything is missing.
+No manually created Python environment is needed. The computer and Azure build
+service need access to Azure, Microsoft 365, Python feeds and container images.
 
 ---
 
-## 5. Azure Resources Provisioned by This Project
+## 6. Confirm Access After Deployment
 
-These are created automatically by `azd provision` — you do **not** need to create them manually:
+| Check | What to do |
+|-------|------------|
+| **Foundry project access** | An administrator grants each test user **Foundry User** (also displayed as **Azure AI User**). Check project **Access control (IAM) > Check access**. |
+| **Application roles** | Prepare the deployment/user files from the README with correct work emails and roles: `Requestor`, `LegalExpert`, `TaxExpert`. Deployment seeds records; it does not grant users Foundry access or Microsoft 365 licenses/consent. |
+| **Delegated Microsoft 365 access** | Each user starts a fresh conversation, completes any sign-in/consent, and verifies their identity, email/file access and Copilot using non-sensitive test data. |
+| **Complete workflow** | Test one request from creation through expert assignment and answering. Deployment success alone does not prove real-user access. |
 
-| Resource | Provider | Purpose |
-|----------|----------|---------|
-| Cosmos DB Account + Database + Containers | `Microsoft.DocumentDB` | Stores requests, questions, answers, user roles |
-| New Container App + VNet-integrated Managed Environment | `Microsoft.App` | Hosts the MCP Server alongside the retained legacy app/environment |
-| VNet + Dedicated Subnets | `Microsoft.Network` | Separates Container Apps infrastructure from the Cosmos private endpoint |
-| Cosmos Private Endpoint + New Private DNS Zone and VNet Link | `Microsoft.Network` | Keeps Cosmos connectivity private; all customer-managed networking is in the application resource group |
-| Log Analytics Workspace | `Microsoft.OperationalInsights` | Container App logging |
-
-Cosmos public network access and local/key authentication remain disabled.
-Seeding or querying Cosmos from a developer machine or CI runner requires an
-approved private-network route and private DNS; ordinary internet connectivity
-and Contributor access are not sufficient. No VPN or peering is created by this
-project. See the [private Cosmos migration runbook](docs/private-cosmos-migration.md)
-for local validation, deployment approval, and connectivity verification.
-
----
-
-## 6. Developer Tools
-
-| Tool | Version | Required? | Purpose |
-|------|---------|-----------|---------|
-| [Azure Developer CLI (azd)](https://learn.microsoft.com/azure/developer/azure-developer-cli/install-azd) | Latest | ✅ Required | Deployment orchestration (`azd up`, `azd deploy`) |
-| [Azure CLI (az)](https://learn.microsoft.com/cli/azure/install-azure-cli) | Latest | ✅ Required | Resource provider registration, ACR login, RBAC |
-| [Python](https://www.python.org/downloads/) | 3.11+ | ✅ Required | Agent provisioning scripts, local development |
-| [Git](https://git-scm.com/) | Latest | ✅ Required | Source control |
-| [Visual Studio Code](https://code.visualstudio.com/) | Latest | 📌 Recommended | IDE for development |
-| Docker Desktop | Latest | ❌ **Not required** | All container builds use **remote ACR build** via `azd`. Docker is only needed if you want to test containers locally |
-
-### Recommended VS Code Extensions
-
-- Python (`ms-python.python`)
-- Azure Tools (`ms-vscode.vscode-node-azure-pack`)
-- Bicep (`ms-azuretools.vscode-bicep`)
-
----
-
-## 7. Python Dependencies
-
-Installed automatically during deployment via `pip install -r requirements.txt`. Listed here for reference:
-
-| Component | Key Packages |
-|-----------|-------------|
-| **MCP Server** | `mcp[cli]`, `azure-cosmos`, `azure-identity`, `pydantic`, `uvicorn` |
-| **Prompt Agents** | `azure-ai-projects`, `azure-identity`, `pyyaml` |
-| **Orchestrator** | `agent-framework`, `agent-framework-foundry-hosting`, `azure-ai-projects`, `azure-identity`, `httpx`, `opentelemetry-api` |
-
----
-
-## 8. Docker Base Images
-
-Used during remote ACR builds — no local Docker installation required:
-
-| Component | Base Image |
-|-----------|-----------|
-| MCP Server | `mcr.microsoft.com/devcontainers/python:3.11` |
-| Orchestrator | `python:3.12-slim` |
+**Security limitation:** The MCP service currently lacks caller authentication
+and backend per-user authorization. Do not use sensitive customer data until this
+is fixed. Private Cosmos connectivity does not make the application production-ready.
 
 ---
 
 ## Summary Checklist
 
-- [ ] Azure tenant with 3+ users (Requestor, Legal Expert, Tax Expert)
-- [ ] Azure subscription with Contributor access
-- [ ] Microsoft 365 E5 or E3 licenses (3 minimum) — for Teams + Outlook
-- [ ] Azure AI Foundry project created
-- [ ] GPT model deployed in Foundry (gpt-5.4 or gpt-5.4-mini)
-- [ ] Azure Container Registry created and accessible from Foundry
-- [ ] Hosted Agents enabled on Foundry project
-- [ ] Resource providers registered (see section 4)
-- [ ] Developer tools installed: azd, az, Python 3.11+, Git
+- [ ] Azure tenant, deployment permissions, policy and costs approved.
+- [ ] Regions, model availability, service quota and resource providers checked.
+- [ ] Test users, Microsoft 365 licenses and working mailbox/OneDrive confirmed.
+- [ ] WorkIQ connector availability, tenant approval and delegated consent confirmed.
+- [ ] PowerShell, Python, Azure CLI and azd installed with required extensions.
+- [ ] Network/configuration reviewed and deployment/user files prepared.
+- [ ] After deployment, Foundry access and a complete real-user workflow verified.

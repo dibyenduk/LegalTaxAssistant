@@ -51,14 +51,16 @@ class LegalTaxTools:
 
     def get_user_role(self, email: str) -> dict[str, Any]:
         """Get a user's role by email."""
+        email = email.strip().lower()
         users = self.db.query_items(
             "Users",
-            "SELECT * FROM c WHERE c.email = @email",
+            "SELECT * FROM c WHERE LOWER(c.email) = @email",
             parameters=[{"name": "@email", "value": email}],
-            partition_key=email,
         )
         if not users:
             return {"error": f"User not found: {email}"}
+        if len(users) > 1:
+            return {"error": f"Multiple user records found for email: {email}"}
         user = users[0]
         return {
             "email": user["email"],
@@ -164,12 +166,12 @@ class LegalTaxTools:
     # --- Tool: get_requests_by_user ---
 
     def get_requests_by_user(self, email: str) -> list[dict[str, Any]]:
-        """Get all requests for a requestor."""
+        """Get all requests for a requestor, regardless of email casing."""
+        email = email.strip().lower()
         results = self.db.query_items(
             "Requests",
-            "SELECT c.id, c.title, c.status, c.createdAt, c.updatedAt FROM c WHERE c.requestorEmail = @email ORDER BY c.createdAt DESC",
+            "SELECT c.id, c.title, c.status, c.createdAt, c.updatedAt FROM c WHERE LOWER(c.requestorEmail) = @email ORDER BY c.createdAt DESC",
             parameters=[{"name": "@email", "value": email}],
-            partition_key=email,
         )
         return results
 
@@ -233,10 +235,11 @@ class LegalTaxTools:
     # --- Tool: get_assigned_questions ---
 
     def get_assigned_questions(self, email: str) -> list[dict[str, Any]]:
-        """Get all questions assigned to a user (cross-partition query)."""
+        """Get pending assigned questions, regardless of email casing."""
+        email = email.strip().lower()
         results = self.db.query_items(
             "Questions",
-            "SELECT c.id, c.requestId, c.questionText, c.questionType, c.status, c.assignedTo, c.createdAt FROM c WHERE c.assignedTo = @assignedTo AND c.status IN ('Assigned', 'Answered')",
+            "SELECT c.id, c.requestId, c.questionText, c.questionType, c.status, c.assignedTo, c.createdAt FROM c WHERE LOWER(c.assignedTo) = @assignedTo AND c.status IN ('Assigned', 'Answered')",
             parameters=[{"name": "@assignedTo", "value": email}],
         )
         return results

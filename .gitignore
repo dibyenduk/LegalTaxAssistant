@@ -7,11 +7,19 @@ __pycache__/
 dist/
 build/
 *.egg
+.venv/
+venv/
 
 # Environment / secrets
 .env
 .env.*
 !.env.example
+/config/users.json
+/config/deployment.json
+/config/users.*.json
+/config/deployment.*.json
+!/config/users.example.json
+!/config/deployment.example.json
 
 # Azure
 .azure/
@@ -27,6 +35,7 @@ build/
 # OS
 .DS_Store
 Thumbs.db
+~$*
 
 # Backups
 *.bak

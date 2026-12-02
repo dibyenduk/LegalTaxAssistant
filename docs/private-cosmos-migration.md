@@ -2,14 +2,16 @@
 
 ## Scope and approval
 
-Live provisioning and MCP deployment have been approved after local validation.
+Obtain approval for live provisioning and MCP deployment after local validation.
 The deployment sections below describe the staged rollout and required checks.
+Deployment identifiers below are anonymized examples; replace them with your
+approved environment's values.
 
-Use subscription `e45a11d6-bb7b-4f12-bb15-5c809203c616`, resource group
-`rg-legaltaxassist0428`, and region `westus3`.
+Use your approved subscription (example: `22222222-2222-4222-8222-222222222222`),
+resource group (example: `rg-legal-tax-example`), and region (example: `westus3`).
 
 All customer-managed migration resources are in this resource group. Do not reuse
-or link the Cosmos private DNS zone in `rg-cosmos-workshop`. Azure Container Apps
+or link an unrelated Cosmos private DNS zone. Azure Container Apps
 can create provider-managed infrastructure in its own managed resource group;
 that is platform infrastructure, not an external shared application dependency.
 
@@ -19,9 +21,9 @@ that is platform infrastructure, not an external shared application dependency.
 
 The approved deployment completed on 2026-11-13 (UTC):
 
-- MCP endpoint: https://ca-mcp-private-jvtju6jxst6a6.orangedesert-90bb7ddb.westus3.azurecontainerapps.io/sse
-- Environment: `cae-mcp-private-jvtju6jxst6a6`; app: `ca-mcp-private-jvtju6jxst6a6`.
-- Private endpoint `pe-cosmos-jvtju6jxst6a6` is Approved. The new in-group DNS zone
+- MCP endpoint (example): https://mcp.example.com/sse
+- Environment: `cae-mcp-private-example`; app: `ca-mcp-private-example`.
+- Private endpoint `pe-cosmos-example` is Approved. The new in-group DNS zone
   has account/region records `10.97.2.4` and `10.97.2.5`.
 - In-container DNS resolved the normal Cosmos hostname to `10.97.2.4`;
   managed-identity read returned a Users count of 3.
@@ -119,9 +121,9 @@ virtual environments, Git metadata, and local azd settings from remote builds.
 5. Use the existing registry in the application resource group:
 
 ```powershell
-azd env select legaltaxassist0428
-azd env set AZURE_CONTAINER_REGISTRY_NAME acrjvtju6jxst6a6
-azd env set AZURE_CONTAINER_REGISTRY_ENDPOINT acrjvtju6jxst6a6.azurecr.io
+azd env select '<environment-name>'
+azd env set AZURE_CONTAINER_REGISTRY_NAME '<registry-name>'
+azd env set AZURE_CONTAINER_REGISTRY_ENDPOINT '<registry-name>.azurecr.io'
 ```
 
 These are local azd settings. The registry name must refer to an existing registry
@@ -164,10 +166,11 @@ always deploy the real image after provisioning, including on subsequent runs.
 $rg = azd env get-value AZURE_RESOURCE_GROUP
 $app = azd env get-value AZURE_CONTAINER_APP_NAME
 $principal = azd env get-value AZURE_CONTAINER_APP_PRINCIPAL_ID
-$registryId = az acr show --resource-group $rg --name acrjvtju6jxst6a6 --query id -o tsv
+$registry = azd env get-value AZURE_CONTAINER_REGISTRY_NAME
+$registryId = az acr show --resource-group $rg --name $registry --query id -o tsv
 az role assignment list --scope $registryId --query "[?principalId=='$principal'].{role:roleDefinitionName,scope:scope}" -o table
 
-az containerapp registry set --resource-group $rg --name $app --server acrjvtju6jxst6a6.azurecr.io --identity system
+az containerapp registry set --resource-group $rg --name $app --server "$registry.azurecr.io" --identity system
 azd deploy mcp-server
 ```
 
@@ -227,8 +230,10 @@ the agent provisioning dependencies:
 ```powershell
 $env:PYTHONPATH = 'src'
 $project = azd env get-value FOUNDRY_PROJECT_ENDPOINT
-$model = azd env get-value MODEL_DEPLOYMENT_NAME
-python -m agents.provision_agents --project-endpoint $project --model $model --mcp-server-url "https://$fqdn/sse"
+$model = azd env get-value AZURE_AI_MODEL_DEPLOYMENT_NAME
+$modelName = azd env get-value BOOTSTRAP_MODEL_NAME
+python -m agents.provision_agents --project-endpoint $project `
+    --model $model --model-name $modelName --mcp-server-url "https://$fqdn/sse"
 ```
 
 Verify all four agents and then the orchestrator's role classification, request
@@ -251,7 +256,7 @@ that these data operations work.
 
 ## WorkIQ connection recovery
 
-The existing toolboxes in `prj-foundry-demo-ncus-dev-001` referenced four missing
+The existing toolboxes in the Foundry project referenced four missing
 project connections. This produced `Connection WorkIQUser can't be found in this
 workspace`; the other three toolboxes failed with the corresponding connection
 names. This was independent of Cosmos networking and user roles.

@@ -1,0 +1,21 @@
+{
+  "users": [
+    {
+      "email": "requestor@example.com",
+      "displayName": "Requestor",
+      "role": "Requestor"
+    },
+    {
+      "email": "legal.expert@example.com",
+      "displayName": "Legal Expert",
+      "role": "LegalExpert",
+      "expertType": "Legal"
+    },
+    {
+      "email": "tax.expert@example.com",
+      "displayName": "Tax Expert",
+      "role": "TaxExpert",
+      "expertType": "Tax"
+    }
+  ]
+}
