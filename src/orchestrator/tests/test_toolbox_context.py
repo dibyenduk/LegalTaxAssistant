@@ -175,6 +175,47 @@ class ToolboxContextTests(unittest.TestCase):
             result = orchestrator._call_toolbox_mcp("WorkIQUser___GetMyDetails", {})
             self.assertEqual(result, "Error from toolbox: Delegated context rejected")
 
+    def test_email_fetch_sends_required_id_and_requests_full_plain_text_body(self):
+        tool_name = "WorkIQMail___GetMessage"
+        definition = {
+            "name": tool_name,
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "id": {"type": "string"},
+                    "preferHtml": {"type": "boolean"},
+                    "bodyPreviewOnly": {"type": "boolean"},
+                },
+                "required": ["id"],
+            },
+        }
+        full_body = "Full email content beyond the search preview."
+        with (
+            patch.object(orchestrator, "get_request_context") as request_context,
+            patch.object(orchestrator, "_token_provider", return_value="workload-token"),
+            patch.object(orchestrator.httpx, "Client") as client_class,
+        ):
+            request_context.return_value.platform_headers.return_value = {
+                "x-agent-foundry-call-id": "trusted-mail-call",
+            }
+            client = client_class.return_value.__enter__.return_value
+            client.post.side_effect = [
+                self.response({"result": {"tools": [definition]}}),
+                self.response({"result": {"content": [{"type": "text", "text": full_body}]}}),
+            ]
+            result = orchestrator.get_email_message.func(message_id="graph-message-id")
+        self.assertEqual(result, full_body)
+        params = client.post.call_args.kwargs["json"]["params"]
+        self.assertEqual(params["name"], tool_name)
+        self.assertEqual(params["arguments"], {
+            "id": "graph-message-id", "bodyPreviewOnly": False, "preferHtml": False,
+        })
+        self.assertEqual(params["_meta"]["tools"], [definition])
+        self.assertEqual(
+            client.post.call_args.kwargs["headers"]["x-agent-foundry-call-id"],
+            "trusted-mail-call",
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -585,12 +585,13 @@ def search_emails_query(
 def get_email_message(
     message_id: Annotated[str, "The Graph message ID of the email to retrieve"],
 ) -> str:
-    """Get the full content of a specific email message by its Graph message ID.
-
-    Returns the complete email including body, headers, and attachments info.
-    """
+    """Get a specific email by its Graph message ID, requesting its full body as plain text."""
     logger.info("get_email_message: id=%s", message_id)
-    return _call_toolbox_mcp("WorkIQMail___GetMessage", {"messageId": message_id})
+    return _call_toolbox_mcp("WorkIQMail___GetMessage", {
+        "id": message_id,
+        "bodyPreviewOnly": False,
+        "preferHtml": False,
+    })
 
 
 @tool
