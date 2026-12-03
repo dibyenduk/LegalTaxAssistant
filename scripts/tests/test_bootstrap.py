@@ -76,6 +76,45 @@ class BootstrapTests(unittest.TestCase):
         self.assertEqual(values["BOOTSTRAP_FOUNDRY_PROJECT_NAME"], "legal-tax")
         self.assertEqual(values["BOOTSTRAP_DEPLOYMENT_MODE"], "Standard")
 
+    def test_foundry_override_changes_only_foundry_selection(self):
+        self.settings["foundryAccountName"] = "replacement-foundry"
+        self.env["AZURE_CONTAINER_REGISTRY_NAME"] = "existingacr"
+        network = {"BOOTSTRAP_EXISTING_VNET_ID": "/existing/vnet"}
+        for exists in (False, True):
+            resources = [
+                {"kind": "AIServices", "location": "northcentralus", "properties": {
+                    "allowProjectManagement": True, "customSubDomainName": "replacement-foundry",
+                }} if exists else None,
+            ]
+            if exists:
+                resources += [{"identity": {"principalId": "mi"}}, {
+                    "properties": {"model": {
+                        "name": self.settings["modelName"], "version": self.settings["modelVersion"],
+                    }},
+                }]
+            resources += [{"properties": {}}]
+            with self.subTest(exists=exists), patch.object(
+                bootstrap, "validate_seed"
+            ), patch.object(bootstrap, "cli", side_effect=self.mock_cli), patch.object(
+                bootstrap, "network_values", return_value=network
+            ) as resolve_network, patch.object(bootstrap, "arm", side_effect=resources) as arm, patch.object(
+                bootstrap, "set_values"
+            ) as save:
+                bootstrap.preprovision(self.env, self.settings)
+            values = save.call_args.args[0]
+            self.assertEqual(values["BOOTSTRAP_FOUNDRY_ACCOUNT_NAME"], "replacement-foundry")
+            self.assertEqual(values["BOOTSTRAP_FOUNDRY_RESOURCE_GROUP"], "rg-client")
+            self.assertEqual(values["BOOTSTRAP_FOUNDRY_PROJECT_NAME"], "legal-tax")
+            self.assertEqual(values["AZURE_AI_PROJECT_ENDPOINT"],
+                             "https://replacement-foundry.services.ai.azure.com/api/projects/legal-tax")
+            self.assertEqual(values["AZURE_AI_PROJECT_ID"], arm.call_args_list[0].args[0] + "/projects/legal-tax")
+            self.assertEqual(values["AZURE_CONTAINER_REGISTRY_NAME"], "existingacr")
+            self.assertEqual(values["BOOTSTRAP_CREATE_REGISTRY"], "false")
+            self.assertEqual(values["BOOTSTRAP_CREATE_FOUNDRY_ACCOUNT"], str(not exists).lower())
+            self.assertEqual(values["BOOTSTRAP_EXISTING_VNET_ID"], "/existing/vnet")
+            self.assertTrue(arm.call_args_list[-1].args[0].endswith("/registries/existingacr"))
+            resolve_network.assert_called_once_with(self.env, self.settings)
+
     def test_prompt_agents_use_underlying_model_with_custom_deployment_name(self):
         from agents import provision_agents as agents
 
@@ -775,6 +814,15 @@ class NetworkTests(unittest.TestCase):
         ]
         cases += [({**example, "reuseExistingNetwork": True}, False),
                   ({**example, "mode": "Demo", "infrastructureFile": "handoff.json"}, False)]
+        cases += [
+            ({**example, "foundryAccountName": name}, valid)
+            for name, valid in (
+                ("", True), ("replacement-foundry", True), ("ab", True), ("a" * 64, True),
+                ("a", False), ("a" * 65, False), ("-account", False), ("account-", False),
+                ("Uppercase", False), ("bad_name", False), ("bad/name", False),
+                (" ", False), (None, False), (123, False),
+            )
+        ]
         for settings, valid in cases:
             with self.subTest(settings=settings), patch.object(Path, "is_file", return_value=True), patch.object(
                 Path, "read_text", side_effect=[json.dumps(settings), json.dumps(example)]
@@ -784,6 +832,16 @@ class NetworkTests(unittest.TestCase):
                 else:
                     with self.assertRaises(ValueError):
                         bootstrap.config()
+
+    def test_config_without_optional_foundry_name_keeps_deterministic_default(self):
+        example = json.loads((bootstrap.ROOT / "config" / "deployment.example.json").read_text())
+        legacy = {key: value for key, value in example.items() if key != "foundryAccountName"}
+        with patch.object(Path, "is_file", return_value=True), patch.object(
+            Path, "read_text", side_effect=[json.dumps(legacy), json.dumps(example)]
+        ):
+            settings = bootstrap.config()
+        self.assertEqual(settings["foundryAccountName"], "")
+        self.assertEqual({key: value for key, value in settings.items() if key != "foundryAccountName"}, legacy)
 
 
 if __name__ == "__main__":

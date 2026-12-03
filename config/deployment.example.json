@@ -1,12 +1,13 @@
 {
   "mode": "Standard",
   "infrastructureFile": "",
+  "foundryAccountName": "",
   "foundryLocation": "northcentralus",
   "modelDeploymentName": "gpt-5.1",
   "modelName": "gpt-5.1",
   "modelVersion": "2025-11-13",
   "modelSku": "GlobalStandard",
-  "modelCapacity": 10,
+  "modelCapacity": 100,
   "usersFile": "config/users.json",
   "allowRoleUpdates": false
 }

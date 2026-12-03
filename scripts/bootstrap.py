@@ -76,12 +76,14 @@ def config() -> dict[str, Any]:
         raise ValueError("Copy config/deployment.example.json to config/deployment.json and review it.")
     data = json.loads(path.read_text(encoding="utf-8-sig"))
     example = json.loads((path.parent / "deployment.example.json").read_text(encoding="utf-8"))
-    if not isinstance(data, dict) or set(data) != set(example):
-        raise ValueError("deployment.json must have exactly the fields in deployment.example.json.")
+    if not isinstance(data, dict) or set(data) - set(example) or set(example) - set(data) - {"foundryAccountName"}:
+        raise ValueError("deployment.json must have the fields in deployment.example.json "
+                         "(foundryAccountName is optional).")
+    data.setdefault("foundryAccountName", "")
     for key, default in example.items():
         if type(data[key]) is not type(default):
             raise ValueError(f"Invalid type for deployment setting {key}.")
-        if isinstance(default, str) and key != "infrastructureFile" and not data[key].strip():
+        if isinstance(default, str) and key not in ("infrastructureFile", "foundryAccountName") and not data[key].strip():
             raise ValueError(f"Deployment setting {key} cannot be empty.")
     if data["modelCapacity"] < 1:
         raise ValueError("modelCapacity must be positive.")
@@ -89,6 +91,9 @@ def config() -> dict[str, Any]:
     for key in ("modelDeploymentName",):
         if not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_.-]{1,63}", data[key]):
             raise ValueError(f"Invalid resource name in {key}.")
+    if data["foundryAccountName"] and not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,62}[a-z0-9]", data["foundryAccountName"]):
+        raise ValueError("foundryAccountName must be empty or 2-64 lowercase letters, numbers or hyphens, "
+                         "starting and ending with a letter or number.")
     return data
 
 
@@ -432,7 +437,7 @@ def preprovision(env: dict[str, str], settings: dict[str, Any]) -> None:
     network = network_values(env, settings)
     token = hashlib.sha256(f"{subscription}:{name}:{location}".encode()).hexdigest()[:13]
     rg = f"rg-{name}"
-    foundry_rg, foundry_name, project_name = rg, f"aif-{token}", "legal-tax"
+    foundry_rg, foundry_name, project_name = rg, settings.get("foundryAccountName") or f"aif-{token}", "legal-tax"
     account_id = (f"/subscriptions/{subscription}/resourceGroups/{foundry_rg}/providers/"
                   f"Microsoft.CognitiveServices/accounts/{foundry_name}")
     foundry_account = arm(account_id, optional=True)
